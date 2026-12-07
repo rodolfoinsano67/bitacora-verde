@@ -1,0 +1,4 @@
+id_mant,id_planta,actividad,fecha,cantidad,participantes,notas,id_usuario
+1,1,Riego,2026-11-10,1,Brigada 5A,Riego profundo por goteo,
+2,2,Poda,2026-11-17,1,Brigada 5A,Poda de ramas secas,
+3,3,Reforestación,2026-11-24,5,Equipo Bitácora Verde,Se sembraron 5 nopales,
