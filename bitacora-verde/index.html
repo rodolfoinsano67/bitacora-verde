@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitácora Verde · CBTA 197</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8eee3;--card:#fff;--ink:#1d2b22;--forest:#1f3a2b;--moss:#4f7a34;--bark:#7a5230;--ok:#3f7d32;--mid:#c58f16;--bad:#b5472f;--line:#c9d4c1}
+@media(prefers-color-scheme:dark){:root{--bg:#131c16;--card:#1b2820;--ink:#e3ece1;--forest:#0d1711;--moss:#8fbf6a;--bark:#d1a070;--line:#2f4236}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--forest);color:#e8f0e4;padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+h1{font:700 1.4rem Bitter,serif;margin:0}
+h1 small{display:block;font:400 .78rem system-ui;opacity:.75}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+button,select,input,textarea{font:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 12px;border-radius:6px}
+nav button{background:transparent;color:#e8f0e4;border-color:#4b6a57}
+nav button.on{background:#e8f0e4;color:var(--forest)}
+button.pri{background:var(--moss);color:#fff;border-color:var(--moss)}
+button.del{color:var(--bad);border-color:var(--bad)}
+main{max-width:1100px;margin:0 auto;padding:16px}
+section{display:none}section.on{display:block}
+h2{font:700 1.2rem Bitter,serif;margin:0 0 10px}
+#map{height:62vh;min-height:320px;border-radius:8px;border:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;align-items:center}
+.bar input{flex:1;min-width:180px}
+input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.card img{width:100%;height:150px;object-fit:cover;display:block}
+.card .b{padding:10px 12px}
+.card h3{margin:0;font:700 1.05rem Bitter,serif}
+.card em{color:var(--bark);font-size:.9rem}
+.tag{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);margin:4px 4px 0 0}
+.Bueno{background:var(--ok);color:#fff}.Regular{background:var(--mid);color:#fff}.Malo{background:var(--bad);color:#fff}
+.acts{display:flex;gap:6px;margin-top:8px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:min(440px,94vw);padding:16px}
+dialog label{display:block;margin:8px 0 2px;font-size:.88rem}
+.hint{font-size:.85rem;color:var(--bark);margin:0 0 8px}
+.hide{display:none!important}
+@media(max-width:600px){header{flex-direction:column;align-items:flex-start}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Bitácora Verde<small>CBTA 197 · Áreas verdes y reforestación</small></h1>
+  <nav id="nav">
+    <button data-t="mapa" class="on">Mapa</button>
+    <button data-t="inv">Inventario</button>
+    <button data-t="bit">Mantenimiento</button>
+    <button data-t="adm" class="hide">Catálogos</button>
+    <button id="login">Iniciar sesión</button>
+  </nav>
+</header>
+<main>
+  <section id="mapa" class="on">
+    <h2>Mapa del plantel</h2>
+    <p class="hint" id="clk">Toca un punto para ver la planta. Con sesión iniciada, toca el mapa para tomar coordenadas de una planta nueva.</p>
+    <div id="map"></div>
+  </section>
+  <section id="inv">
+    <h2>Inventario botánico</h2>
+    <div class="bar"><input id="q" placeholder="Buscar por nombre, zona o estado…"><button class="pri hide adm" data-a="new" data-k="p">Registrar planta</button></div>
+    <div class="grid" id="gp"></div>
+  </section>
+  <section id="bit">
+    <h2>Riego, poda y reforestación</h2>
+    <div class="bar"><button class="pri hide adm" data-a="new" data-k="m">Registrar actividad</button></div>
+    <div class="grid" id="gm"></div>
+  </section>
+  <section id="adm">
+    <h2>Zonas del plantel</h2>
+    <div class="bar"><button class="pri" data-a="new" data-k="z">Nueva zona</button></div>
+    <div class="grid" id="gz"></div>
+    <h2 style="margin-top:20px">Especies</h2>
+    <div class="bar"><button class="pri" data-a="new" data-k="e">Nueva especie</button></div>
+    <div class="grid" id="ge"></div>
+  </section>
+</main>
+<dialog id="dlg"><form id="f"></form></dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+
+const SB_URL = 'https://pmznwkqfkdpfdigiohno.supabase.co';
+const SB_KEY = 'sb_publishable_Wn9_XrmBicIE07wXgftn7Q_U8XE0wMn';
+const CENTRO = [27.4001, -109.9301]; 
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D = {z:[],e:[],p:[],m:[]}, user = null, click = null, map, pins;
+
+const ESTADOS = ['Bueno','Regular','Malo'].map(x => [x,x]);
+const T = {
+ z:{t:'zonas_plantel', pk:'id_zona', f:[
+   {k:'nombre', l:'Nombre de la zona', r:1}, {k:'descripcion', l:'Descripción', type:'textarea'}]},
+ e:{t:'especies_plantas', pk:'id_especie', f:[
+   {k:'nombre_comun', l:'Nombre común', r:1}, {k:'nombre_cientifico', l:'Nombre científico'},
+   {k:'tipo', l:'Tipo', type:'select', r:1, o:()=>['Árbol','Arbusto','Cactácea','Frutal','Planta ornamental'].map(x=>[x,x])}]},
+ p:{t:'plantas', pk:'id_planta', f:[
+   {k:'id_especie', l:'Especie', type:'select', r:1, o:()=>D.e.map(x=>[x.id_especie,x.nombre_comun])},
+   {k:'id_zona', l:'Zona', type:'select', r:1, o:()=>D.z.map(x=>[x.id_zona,x.nombre])},
+   {k:'estado', l:'Estado de conservación', type:'select', r:1, o:()=>ESTADOS},
+   {k:'altura_m', l:'Altura aproximada (m)', type:'number'},
+   {k:'latitud', l:'Latitud', type:'number'}, {k:'longitud', l:'Longitud', type:'number'},
+   {k:'foto_url', l:'Fotografía (JPG/PNG, máx. 2 MB)', type:'file'},
+   {k:'observaciones', l:'Observaciones', type:'textarea'}]},
+ m:{t:'mantenimiento_jardin', pk:'id_mant', f:[
+   {k:'id_planta', l:'Planta', type:'select', r:1, o:()=>D.p.map(x=>[x.id_planta,`#${x.id_planta} ${x.especies_plantas.nombre_comun}`])},
+   {k:'actividad', l:'Actividad', type:'select', r:1, o:()=>['Riego','Poda','Reforestación','Fertilización','Limpieza'].map(x=>[x,x])},
+   {k:'fecha', l:'Fecha', type:'date', r:1}, {k:'cantidad', l:'Cantidad (plantas sembradas, riegos…)', type:'number'},
+   {k:'participantes', l:'Participantes'}, {k:'notas', l:'Notas', type:'textarea'}]}
+};
+
+async function load(){
+  const [z,e,p,m] = await Promise.all([
+    sb.from('zonas_plantel').select('*').order('id_zona'),
+    sb.from('especies_plantas').select('*').order('id_especie'),
+    sb.from('plantas').select('*, especies_plantas(nombre_comun,nombre_cientifico,tipo), zonas_plantel(nombre)').order('id_planta'),
+    sb.from('mantenimiento_jardin').select('*, plantas(id_planta, especies_plantas(nombre_comun))').order('fecha',{ascending:false})]);
+  for (const r of [z,e,p,m]) if (r.error) return alert('Error al cargar: ' + r.error.message);
+  D = {z:z.data, e:e.data, p:p.data, m:m.data};
+  render();
+}
+
+const acts = (k,id) => user ? `<div class="acts"><button data-a="edit" data-k="${k}" data-id="${id}">Editar</button><button class="del" data-a="del" data-k="${k}" data-id="${id}">Eliminar</button></div>` : '';
+
+function render(){
+  document.querySelectorAll('.adm,[data-t=adm]').forEach(x => x.classList.toggle('hide', !user));
+  $('#login').textContent = user ? 'Cerrar sesión' : 'Iniciar sesión';
+  const q = $('#q').value.toLowerCase();
+  const lista = D.p.filter(p => [p.especies_plantas.nombre_comun, p.especies_plantas.nombre_cientifico, p.zonas_plantel.nombre, p.estado].join(' ').toLowerCase().includes(q));
+  $('#gp').innerHTML = lista.map(p => `<div class="card">${p.foto_url ? `<img src="${esc(p.foto_url)}" alt="${esc(p.especies_plantas.nombre_comun)}">` : ''}<div class="b">
+    <h3>${esc(p.especies_plantas.nombre_comun)}</h3><em>${esc(p.especies_plantas.nombre_cientifico)}</em><br>
+    <span class="tag ${esc(p.estado)}">${esc(p.estado)}</span><span class="tag">${esc(p.zonas_plantel.nombre)}</span><span class="tag">${esc(p.especies_plantas.tipo)}</span>${p.altura_m ? `<span class="tag">${esc(p.altura_m)} m</span>` : ''}
+    <p>${esc(p.observaciones)}</p>${acts('p',p.id_planta)}</div></div>`).join('') || '<p>Sin resultados.</p>';
+  $('#gm').innerHTML = D.m.map(m => `<div class="card"><div class="b"><h3>${esc(m.actividad)}</h3><em>${esc(m.fecha)} · ${esc(m.plantas?.especies_plantas.nombre_comun)} #${esc(m.id_planta)}</em>
+    <p>${m.cantidad ? 'Cantidad: ' + esc(m.cantidad) + '<br>' : ''}${m.participantes ? 'Participantes: ' + esc(m.participantes) + '<br>' : ''}${esc(m.notas)}</p>${acts('m',m.id_mant)}</div></div>`).join('') || '<p>Aún no hay actividades.</p>';
+  $('#gz').innerHTML = D.z.map(z => `<div class="card"><div class="b"><h3>${esc(z.nombre)}</h3><p>${esc(z.descripcion)}</p>${acts('z',z.id_zona)}</div></div>`).join('');
+  $('#ge').innerHTML = D.e.map(e => `<div class="card"><div class="b"><h3>${esc(e.nombre_comun)}</h3><em>${esc(e.nombre_cientifico)}</em><br><span class="tag">${esc(e.tipo)}</span>${acts('e',e.id_especie)}</div></div>`).join('');
+  pins.clearLayers();
+  const col = {Bueno:'#3f7d32', Regular:'#c58f16', Malo:'#b5472f'};
+  D.p.filter(p => p.latitud != null && p.longitud != null).forEach(p =>
+    L.circleMarker([p.latitud, p.longitud], {radius:10, color:'#fff', weight:2, fillColor:col[p.estado], fillOpacity:.95}).addTo(pins)
+     .bindPopup(`<b>${esc(p.especies_plantas.nombre_comun)}</b><br><i>${esc(p.especies_plantas.nombre_cientifico)}</i><br>${esc(p.estado)} · ${esc(p.zonas_plantel.nombre)}${p.foto_url ? `<br><img src="${esc(p.foto_url)}" width="160">` : ''}`));
+}
+
+function openForm(k, row){
+  const c = T[k], today = new Date().toISOString().slice(0,10);
+  $('#f').innerHTML = `<h2>${row ? 'Editar' : 'Nuevo registro'}</h2>` + c.f.map(f => {
+    let v = row ? row[f.k] : (f.k==='latitud' && click ? click.lat.toFixed(6) : f.k==='longitud' && click ? click.lng.toFixed(6) : f.k==='fecha' ? today : '');
+    v ??= '';
+    const a = `name="${f.k}" ${f.r ? 'required' : ''}`;
+    const num = ['latitud','longitud'].includes(f.k) ? 'step="any"' : 'step="any" min="0"';
+    const inp = f.type==='textarea' ? `<textarea ${a} rows="2" maxlength="500">${esc(v)}</textarea>`
+      : f.type==='select' ? `<select ${a}><option value="">Selecciona…</option>${f.o().map(([val,t]) => `<option value="${esc(val)}" ${String(val)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select>`
+      : f.type==='file' ? `<input type="file" name="${f.k}" accept="image/jpeg,image/png">`
+      : `<input ${a} type="${f.type||'text'}" ${f.type==='number' ? num : ''} maxlength="150" value="${esc(v)}">`;
+    return `<label>${f.l}</label>${inp}`;
+  }).join('') + `<div class="acts" style="margin-top:14px"><button class="pri" type="submit">Guardar</button><button type="button" id="cx">Cancelar</button></div>`;
+  $('#cx').onclick = () => $('#dlg').close();
+  $('#f').onsubmit = async ev => {
+    ev.preventDefault();
+    const fd = new FormData($('#f')), o = {};
+    for (const f of c.f){
+      if (f.type==='file'){
+        const file = fd.get(f.k);
+        if (file && file.size){
+          if (!['image/jpeg','image/png'].includes(file.type) || file.size > 2097152) return alert('La foto debe ser JPG o PNG de máximo 2 MB.');
+          const path = Date.now() + '-' + Math.random().toString(36).slice(2) + '.' + (file.type==='image/png'?'png':'jpg');
+          const up = await sb.storage.from('fotos').upload(path, file);
+          if (up.error) return alert('Error al subir foto: ' + up.error.message);
+          o[f.k] = sb.storage.from('fotos').getPublicUrl(path).data.publicUrl;
+        }
+      } else { const v = fd.get(f.k); o[f.k] = v === '' ? null : v; }
+    }
+    if (k==='m' && !row) o.id_usuario = user.id;
+    const r = row ? await sb.from(c.t).update(o).eq(c.pk, row[c.pk]) : await sb.from(c.t).insert(o);
+    if (r.error) return alert('No se pudo guardar: ' + r.error.message);
+    $('#dlg').close(); load();
+  };
+  $('#dlg').showModal();
+}
+
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.t){
+    document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.t));
+    document.querySelectorAll('#nav [data-t]').forEach(x => x.classList.toggle('on', x === b));
+    if (b.dataset.t === 'mapa') setTimeout(() => map.invalidateSize(), 50);
+  }
+  const {a,k,id} = b.dataset, c = T[k];
+  if (a==='new') openForm(k);
+  if (a==='edit') openForm(k, D[k].find(r => r[c.pk] == id));
+  if (a==='del' && confirm('¿Eliminar este registro? No se puede deshacer.')){
+    const r = await sb.from(c.t).delete().eq(c.pk, id);
+    if (r.error) alert('No se pudo eliminar (¿tiene registros relacionados?): ' + r.error.message); else load();
+  }
+  if (b.id === 'login'){
+    if (user) return sb.auth.signOut();
+    $('#f').innerHTML = `<h2>Acceso administrador</h2><label>Correo</label><input name="email" type="email" required><label>Contraseña</label><input name="pw" type="password" required>
+      <div class="acts" style="margin-top:14px"><button class="pri" type="submit">Entrar</button><button type="button" id="cx">Cancelar</button></div>`;
+    $('#cx').onclick = () => $('#dlg').close();
+    $('#f').onsubmit = async e => {
+      e.preventDefault(); const fd = new FormData($('#f'));
+      const r = await sb.auth.signInWithPassword({email: fd.get('email'), password: fd.get('pw')});
+      if (r.error) return alert('Correo o contraseña incorrectos.');
+      $('#dlg').close();
+    };
+    $('#dlg').showModal();
+  }
+});
+$('#q').oninput = render;
+
+map = L.map('map').setView(CENTRO, 18);
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'Esri'}).addTo(map);
+const calles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap © CARTO'});
+L.control.layers({'Satélite':sat, 'Calles':calles}).addTo(map);
+pins = L.layerGroup().addTo(map);
+let tmp;
+map.on('click', e => {
+  if (!user) return;
+  click = e.latlng; tmp && map.removeLayer(tmp);
+  tmp = L.marker(e.latlng).addTo(map);
+  $('#clk').textContent = `Coordenadas tomadas: ${click.lat.toFixed(6)}, ${click.lng.toFixed(6)}. Se usarán al registrar una planta.`;
+});
+
+sb.auth.onAuthStateChange((_e, s) => { user = s?.user ?? null; render(); });
+sb.auth.getSession().then(r => { user = r.data.session?.user ?? null; load(); });
+</script>
+</body>
+</html>

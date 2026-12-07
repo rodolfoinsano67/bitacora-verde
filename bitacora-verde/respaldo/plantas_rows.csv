@@ -1,0 +1,5 @@
+id_planta,id_especie,id_zona,estado,altura_m,latitud,longitud,foto_url,observaciones,fecha_registro
+1,1,1,Bueno,4.50,27.4001,-109.9301,,"Árbol adulto, buena sombra",2026-12-07 03:09:20.351005+00
+2,2,2,Regular,3.20,27.4005,-109.9296,,Requiere poda de formación,2026-12-07 03:09:20.351005+00
+3,3,3,Bueno,1.10,27.3997,-109.9306,,Plantado en jornada de reforestación,2026-12-07 03:09:20.351005+00
+4,2,3,Regular,6.70,27.400595,-109.929526,https://pmznwkqfkdpfdigiohno.supabase.co/storage/v1/object/public/fotos/1796615238094-whme8xxj8lm.jpg,Observo el palo verde con mangos azules xd,2026-12-07 03:47:19.44238+00
