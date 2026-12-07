@@ -85,10 +85,10 @@ dialog label{display:block;margin:8px 0 2px;font-size:.88rem}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
-
 const SB_URL = 'https://pmznwkqfkdpfdigiohno.supabase.co';
 const SB_KEY = 'sb_publishable_Wn9_XrmBicIE07wXgftn7Q_U8XE0wMn';
-const CENTRO = [27.4001, -109.9301]; 
+const CENTRO = [27.4001, -109.9301];
+
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -186,6 +186,30 @@ function openForm(k, row){
   $('#dlg').showModal();
 }
 
+function abrirAcceso(reg){
+  $('#f').innerHTML = `<h2>${reg ? 'Crear cuenta' : 'Iniciar sesión'}</h2>
+    <label>Correo</label><input name="email" type="email" required>
+    <label>Contraseña${reg ? ' (mínimo 6 caracteres)' : ''}</label><input name="pw" type="password" minlength="6" required>
+    <div class="acts" style="margin-top:14px"><button class="pri" type="submit">${reg ? 'Registrarme' : 'Entrar'}</button><button type="button" id="cx">Cancelar</button></div>
+    <p class="hint" style="margin-top:12px">${reg ? '¿Ya tienes cuenta?' : '¿No tienes cuenta?'} <a href="#" id="sw">${reg ? 'Inicia sesión' : 'Crea una'}</a></p>`;
+  $('#cx').onclick = () => $('#dlg').close();
+  $('#sw').onclick = e => { e.preventDefault(); abrirAcceso(!reg); };
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData($('#f')), email = fd.get('email'), password = fd.get('pw');
+    if (reg){
+      const r = await sb.auth.signUp({email, password});
+      if (r.error) return alert('No se pudo crear la cuenta: ' + r.error.message);
+      if (!r.data.session) return alert('Cuenta creada. Ahora inicia sesión.');
+    } else {
+      const r = await sb.auth.signInWithPassword({email, password});
+      if (r.error) return alert('Correo o contraseña incorrectos.');
+    }
+    $('#dlg').close();
+  };
+  $('#dlg').showModal();
+}
+
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.dataset.t){
@@ -200,19 +224,7 @@ document.addEventListener('click', async ev => {
     const r = await sb.from(c.t).delete().eq(c.pk, id);
     if (r.error) alert('No se pudo eliminar (¿tiene registros relacionados?): ' + r.error.message); else load();
   }
-  if (b.id === 'login'){
-    if (user) return sb.auth.signOut();
-    $('#f').innerHTML = `<h2>Acceso administrador</h2><label>Correo</label><input name="email" type="email" required><label>Contraseña</label><input name="pw" type="password" required>
-      <div class="acts" style="margin-top:14px"><button class="pri" type="submit">Entrar</button><button type="button" id="cx">Cancelar</button></div>`;
-    $('#cx').onclick = () => $('#dlg').close();
-    $('#f').onsubmit = async e => {
-      e.preventDefault(); const fd = new FormData($('#f'));
-      const r = await sb.auth.signInWithPassword({email: fd.get('email'), password: fd.get('pw')});
-      if (r.error) return alert('Correo o contraseña incorrectos.');
-      $('#dlg').close();
-    };
-    $('#dlg').showModal();
-  }
+  if (b.id === 'login'){ if (user) return sb.auth.signOut(); abrirAcceso(false); }
 });
 $('#q').oninput = render;
 
