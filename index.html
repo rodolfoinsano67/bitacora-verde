@@ -27,7 +27,12 @@ h2{font:700 1.2rem Bitter,serif;margin:0 0 10px}
 #map{height:62vh;min-height:320px;border-radius:8px;border:1px solid var(--line)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;align-items:center}
 .bar input{flex:1;min-width:180px}
+.bar select{width:auto}
 input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0 0 14px}
+.st{background:var(--card);border:1px solid var(--line);border-left-width:6px;border-radius:8px;padding:8px 12px}
+.st b{display:block;font:700 1.7rem/1.2 Bitter,serif}
+.st span{font-size:.85rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .card img{width:100%;height:150px;object-fit:cover;display:block}
@@ -36,11 +41,12 @@ input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border
 .card em{color:var(--bark);font-size:.9rem}
 .tag{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);margin:4px 4px 0 0}
 .Bueno{background:var(--ok);color:#fff}.Regular{background:var(--mid);color:#fff}.Malo{background:var(--bad);color:#fff}
-.acts{display:flex;gap:6px;margin-top:8px}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:min(440px,94vw);padding:16px}
 dialog label{display:block;margin:8px 0 2px;font-size:.88rem}
 .hint{font-size:.85rem;color:var(--bark);margin:0 0 8px}
 .hide{display:none!important}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--forest);color:#e8f0e4;padding:10px 18px;border-radius:8px;z-index:9999}
 @media(max-width:600px){header{flex-direction:column;align-items:flex-start}}
 </style>
 </head>
@@ -63,7 +69,14 @@ dialog label{display:block;margin:8px 0 2px;font-size:.88rem}
   </section>
   <section id="inv">
     <h2>Inventario botánico</h2>
-    <div class="bar"><input id="q" placeholder="Buscar por nombre, zona o estado…"><button class="pri hide adm" data-a="new" data-k="p">Registrar planta</button></div>
+    <div class="stats" id="stats"></div>
+    <div class="bar">
+      <input id="q" placeholder="Buscar por nombre, zona o estado…">
+      <select id="fz"></select>
+      <select id="fe"><option value="">Todos los estados</option><option>Bueno</option><option>Regular</option><option>Malo</option></select>
+      <button id="csv">Exportar CSV</button>
+      <button class="pri hide adm" data-a="new" data-k="p">Registrar planta</button>
+    </div>
     <div class="grid" id="gp"></div>
   </section>
   <section id="bit">
@@ -87,12 +100,14 @@ dialog label{display:block;margin:8px 0 2px;font-size:.88rem}
 <script>
 const SB_URL = 'https://pmznwkqfkdpfdigiohno.supabase.co';
 const SB_KEY = 'sb_publishable_Wn9_XrmBicIE07wXgftn7Q_U8XE0wMn';
-const CENTRO = [27.4001, -109.9301];
+const CENTRO = [27.508326, -109.982125];
 
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let D = {z:[],e:[],p:[],m:[]}, user = null, click = null, map, pins;
+
+function toast(t){ const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2500); }
 
 const ESTADOS = ['Bueno','Regular','Malo'].map(x => [x,x]);
 const T = {
@@ -121,25 +136,32 @@ async function load(){
     sb.from('zonas_plantel').select('*').order('id_zona'),
     sb.from('especies_plantas').select('*').order('id_especie'),
     sb.from('plantas').select('*, especies_plantas(nombre_comun,nombre_cientifico,tipo), zonas_plantel(nombre)').order('id_planta'),
-    sb.from('mantenimiento_jardin').select('*, plantas(id_planta, especies_plantas(nombre_comun))').order('fecha',{ascending:false})]);
+    sb.from('mantenimiento_jardin').select('*, plantas(id_planta, especies_plantas(nombre_comun)), perfiles(nombre)').order('fecha',{ascending:false})]);
   for (const r of [z,e,p,m]) if (r.error) return alert('Error al cargar: ' + r.error.message);
   D = {z:z.data, e:e.data, p:p.data, m:m.data};
   render();
 }
 
-const acts = (k,id) => user ? `<div class="acts"><button data-a="edit" data-k="${k}" data-id="${id}">Editar</button><button class="del" data-a="del" data-k="${k}" data-id="${id}">Eliminar</button></div>` : '';
+const acts = (k,id) => `<div class="acts">${k==='p' ? `<button data-a="hist" data-k="p" data-id="${id}">Historial</button>` : ''}${user ? `<button data-a="edit" data-k="${k}" data-id="${id}">Editar</button><button class="del" data-a="del" data-k="${k}" data-id="${id}">Eliminar</button>` : ''}</div>`;
 
 function render(){
   document.querySelectorAll('.adm,[data-t=adm]').forEach(x => x.classList.toggle('hide', !user));
   $('#login').textContent = user ? 'Cerrar sesión' : 'Iniciar sesión';
+  const n = e => D.p.filter(p => p.estado === e).length;
+  $('#stats').innerHTML = [['Plantas', D.p.length, 'var(--moss)'], ['Buen estado', n('Bueno'), 'var(--ok)'], ['Regular', n('Regular'), 'var(--mid)'], ['Mal estado', n('Malo'), 'var(--bad)'], ['Actividades', D.m.length, 'var(--bark)']]
+    .map(([l,v,c]) => `<div class="st" style="border-left-color:${c}"><b>${v}</b><span>${l}</span></div>`).join('');
+  const vz = $('#fz').value, ve = $('#fe').value;
+  $('#fz').innerHTML = '<option value="">Todas las zonas</option>' + D.z.map(z => `<option value="${esc(z.id_zona)}">${esc(z.nombre)}</option>`).join('');
+  $('#fz').value = vz;
   const q = $('#q').value.toLowerCase();
-  const lista = D.p.filter(p => [p.especies_plantas.nombre_comun, p.especies_plantas.nombre_cientifico, p.zonas_plantel.nombre, p.estado].join(' ').toLowerCase().includes(q));
+  const lista = D.p.filter(p => [p.especies_plantas.nombre_comun, p.especies_plantas.nombre_cientifico, p.zonas_plantel.nombre, p.estado].join(' ').toLowerCase().includes(q) && (!vz || p.id_zona == vz) && (!ve || p.estado === ve));
   $('#gp').innerHTML = lista.map(p => `<div class="card">${p.foto_url ? `<img src="${esc(p.foto_url)}" alt="${esc(p.especies_plantas.nombre_comun)}">` : ''}<div class="b">
     <h3>${esc(p.especies_plantas.nombre_comun)}</h3><em>${esc(p.especies_plantas.nombre_cientifico)}</em><br>
     <span class="tag ${esc(p.estado)}">${esc(p.estado)}</span><span class="tag">${esc(p.zonas_plantel.nombre)}</span><span class="tag">${esc(p.especies_plantas.tipo)}</span>${p.altura_m ? `<span class="tag">${esc(p.altura_m)} m</span>` : ''}
     <p>${esc(p.observaciones)}</p>${acts('p',p.id_planta)}</div></div>`).join('') || '<p>Sin resultados.</p>';
-  $('#gm').innerHTML = D.m.map(m => `<div class="card"><div class="b"><h3>${esc(m.actividad)}</h3><em>${esc(m.fecha)} · ${esc(m.plantas?.especies_plantas.nombre_comun)} #${esc(m.id_planta)}</em>
-    <p>${m.cantidad ? 'Cantidad: ' + esc(m.cantidad) + '<br>' : ''}${m.participantes ? 'Participantes: ' + esc(m.participantes) + '<br>' : ''}${esc(m.notas)}</p>${acts('m',m.id_mant)}</div></div>`).join('') || '<p>Aún no hay actividades.</p>';
+  $('#gm').innerHTML = D.m.map(m => { const quien = m.perfiles?.nombre ? m.perfiles.nombre.split('@')[0] : '';
+    return `<div class="card"><div class="b"><h3>${esc(m.actividad)}</h3><em>${esc(m.fecha)} · ${esc(m.plantas?.especies_plantas.nombre_comun)} #${esc(m.id_planta)}</em>
+    <p>${m.cantidad ? 'Cantidad: ' + esc(m.cantidad) + '<br>' : ''}${m.participantes ? 'Participantes: ' + esc(m.participantes) + '<br>' : ''}${quien ? 'Registró: ' + esc(quien) + '<br>' : ''}${esc(m.notas)}</p>${acts('m',m.id_mant)}</div></div>`; }).join('') || '<p>Aún no hay actividades.</p>';
   $('#gz').innerHTML = D.z.map(z => `<div class="card"><div class="b"><h3>${esc(z.nombre)}</h3><p>${esc(z.descripcion)}</p>${acts('z',z.id_zona)}</div></div>`).join('');
   $('#ge').innerHTML = D.e.map(e => `<div class="card"><div class="b"><h3>${esc(e.nombre_comun)}</h3><em>${esc(e.nombre_cientifico)}</em><br><span class="tag">${esc(e.tipo)}</span>${acts('e',e.id_especie)}</div></div>`).join('');
   pins.clearLayers();
@@ -147,6 +169,26 @@ function render(){
   D.p.filter(p => p.latitud != null && p.longitud != null).forEach(p =>
     L.circleMarker([p.latitud, p.longitud], {radius:10, color:'#fff', weight:2, fillColor:col[p.estado], fillOpacity:.95}).addTo(pins)
      .bindPopup(`<b>${esc(p.especies_plantas.nombre_comun)}</b><br><i>${esc(p.especies_plantas.nombre_cientifico)}</i><br>${esc(p.estado)} · ${esc(p.zonas_plantel.nombre)}${p.foto_url ? `<br><img src="${esc(p.foto_url)}" width="160">` : ''}`));
+}
+
+function hist(id){
+  const p = D.p.find(x => x.id_planta == id), l = D.m.filter(x => x.id_planta == id);
+  $('#f').innerHTML = `<h2>Historial · ${esc(p.especies_plantas.nombre_comun)} #${esc(id)}</h2>` +
+    (l.length ? l.map(m => `<p><b>${esc(m.fecha)}</b> · ${esc(m.actividad)}${m.cantidad ? ' (' + esc(m.cantidad) + ')' : ''}<br><small>${esc(m.notas)}</small></p>`).join('') : '<p>Aún no hay actividades para esta planta.</p>') +
+    `<div class="acts"><button type="button" id="cx">Cerrar</button></div>`;
+  $('#cx').onclick = () => $('#dlg').close();
+  $('#f').onsubmit = e => { e.preventDefault(); $('#dlg').close(); };
+  $('#dlg').showModal();
+}
+
+function exportar(){
+  const h = ['ID','Nombre común','Nombre científico','Tipo','Zona','Estado','Altura (m)','Latitud','Longitud','Observaciones','Fecha de registro'];
+  const rows = D.p.map(p => [p.id_planta, p.especies_plantas.nombre_comun, p.especies_plantas.nombre_cientifico, p.especies_plantas.tipo, p.zonas_plantel.nombre, p.estado, p.altura_m, p.latitud, p.longitud, p.observaciones, p.fecha_registro]);
+  const csv = [h, ...rows].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type:'text/csv;charset=utf-8'}));
+  a.download = 'inventario_bitacora_verde.csv';
+  a.click();
 }
 
 function openForm(k, row){
@@ -181,7 +223,7 @@ function openForm(k, row){
     if (k==='m' && !row) o.id_usuario = user.id;
     const r = row ? await sb.from(c.t).update(o).eq(c.pk, row[c.pk]) : await sb.from(c.t).insert(o);
     if (r.error) return alert('No se pudo guardar: ' + r.error.message);
-    $('#dlg').close(); load();
+    $('#dlg').close(); toast('Guardado'); load();
   };
   $('#dlg').showModal();
 }
@@ -220,13 +262,17 @@ document.addEventListener('click', async ev => {
   const {a,k,id} = b.dataset, c = T[k];
   if (a==='new') openForm(k);
   if (a==='edit') openForm(k, D[k].find(r => r[c.pk] == id));
+  if (a==='hist') hist(id);
   if (a==='del' && confirm('¿Eliminar este registro? No se puede deshacer.')){
     const r = await sb.from(c.t).delete().eq(c.pk, id);
-    if (r.error) alert('No se pudo eliminar (¿tiene registros relacionados?): ' + r.error.message); else load();
+    if (r.error) alert('No se pudo eliminar (¿tiene registros relacionados?): ' + r.error.message); else { toast('Registro eliminado'); load(); }
   }
+  if (b.id === 'csv') exportar();
   if (b.id === 'login'){ if (user) return sb.auth.signOut(); abrirAcceso(false); }
 });
 $('#q').oninput = render;
+$('#fz').onchange = render;
+$('#fe').onchange = render;
 
 map = L.map('map').setView(CENTRO, 18);
 const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'Esri'}).addTo(map);
